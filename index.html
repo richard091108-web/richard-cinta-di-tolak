@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Labirin Ajaib - Petualangan Cahaya</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            touch-action: none; /* Mencegah scroll saat main di HP */
+            overflow: hidden;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        canvas {
+            image-rendering: pixelated;
+            max-width: 100%;
+            max-height: 70vh;
+            border-radius: 12px;
+            box-shadow: 0 0 30px rgba(99, 102, 241, 0.3);
+        }
+
+        .d-pad-btn {
+            width: 60px;
+            height: 60px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            user-select: none;
+        }
+
+        .d-pad-btn:active {
+            background: rgba(99, 102, 241, 0.5);
+            transform: scale(0.95);
+        }
+
+        .hidden-screen {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Start Screen -->
+    <div id="start-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-slate-900">
+        <div class="mb-8 w-24 h-24 bg-indigo-500 rounded-full shadow-[0_0_50px_rgba(99,102,241,0.6)] animate-pulse flex items-center justify-center">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+        </div>
+        <h1 class="text-4xl font-extrabold mb-4 text-center">LABIRIN AJAIB</h1>
+        <p class="text-slate-400 text-center mb-8 max-w-xs">Pandu bola cahaya menembus kegelapan labirin menuju portal akhir.</p>
+        <button onclick="initGame()" class="w-full max-w-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 px-8 rounded-2xl transition-all shadow-xl">
+            Mulai Petualangan
+        </button>
+    </div>
+
+    <!-- Game UI -->
+    <div id="game-ui" class="w-full h-full flex flex-col items-center justify-between p-4 hidden-screen">
+        <div class="w-full max-w-md flex justify-between items-center glass-panel p-4 rounded-2xl mb-4">
+            <div class="flex flex-col">
+                <span class="text-xs text-slate-400 uppercase tracking-widest">Waktu</span>
+                <span id="timer-text" class="text-xl font-bold">00:00</span>
+            </div>
+            <div class="flex flex-col items-end">
+                <span class="text-xs text-slate-400 uppercase tracking-widest">Level</span>
+                <span id="level-text" class="text-xl font-bold">1</span>
+            </div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- Controls for Mobile -->
+        <div class="mt-4 grid grid-cols-3 gap-2 md:hidden">
+            <div></div>
+            <div class="d-pad-btn" onpointerdown="move('up')">↑</div>
+            <div></div>
+            <div class="d-pad-btn" onpointerdown="move('left')">←</div>
+            <div class="d-pad-btn" onpointerdown="move('down')">↓</div>
+            <div class="d-pad-btn" onpointerdown="move('right')">→</div>
+        </div>
+        
+        <p class="hidden md:block text-slate-500 text-sm mt-4">Gunakan Tombol Panah (Arrow Keys) untuk bergerak</p>
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen" class="fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-indigo-950/90 backdrop-blur-md hidden-screen">
+        <h2 class="text-5xl font-black mb-2 text-indigo-300">BERHASIL!</h2>
+        <p class="text-xl text-white mb-8">Kamu menemukan jalan keluar!</p>
+        <div class="glass-panel p-6 rounded-3xl w-full max-w-xs text-center mb-8">
+            <p class="text-slate-400 mb-1">Total Waktu</p>
+            <p id="final-time" class="text-3xl font-bold text-white mb-4">00:00</p>
+        </div>
+        <button onclick="nextLevel()" class="w-full max-w-xs bg-white text-indigo-900 font-bold py-4 px-8 rounded-2xl transition-all shadow-xl hover:scale-105">
+            Lanjut Level Berikutnya
+        </button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const timerText = document.getElementById('timer-text');
+        const levelText = document.getElementById('level-text');
+        
+        // Konfigurasi Game
+        let mazeSize = 15; // Ukuran kotak n x n
+        let cellSize;
+        let maze = [];
+        let player = { x: 1, y: 1 };
+        let goal = { x: 0, y: 0 };
+        let currentLevel = 1;
+        let startTime;
+        let timerInterval;
+
+        // Inisialisasi Game
+        function initGame() {
+            document.getElementById('start-screen').classList.add('hidden-screen');
+            document.getElementById('win-screen').classList.add('hidden-screen');
+            document.getElementById('game-ui').classList.remove('hidden-screen');
+            
+            // Atur ukuran canvas berdasarkan layar
+            const minDim = Math.min(window.innerWidth - 40, window.innerHeight * 0.6);
+            canvas.width = minDim;
+            canvas.height = minDim;
+            cellSize = canvas.width / mazeSize;
+
+            generateMaze();
+            player = { x: 1, y: 1 };
+            
+            levelText.innerText = currentLevel;
+            resetTimer();
+            startTimer();
+            draw();
+        }
+
+        // Generator Labirin (Recursive Backtracker)
+        function generateMaze() {
+            maze = Array(mazeSize).fill().map(() => Array(mazeSize).fill(1));
+            
+            function walk(x, y) {
+                maze[y][x] = 0;
+                const dirs = [[0, -2], [0, 2], [-2, 0], [2, 0]].sort(() => Math.random() - 0.5);
+                
+                for (let [dx, dy] of dirs) {
+                    let nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && nx < mazeSize && ny >= 0 && ny < mazeSize && maze[ny][nx] === 1) {
+                        maze[y + dy/2][x + dx/2] = 0;
+                        walk(nx, ny);
+                    }
+                }
+            }
+            
+            walk(1, 1);
+            
+            // Tentukan Goal (biasanya di pojok kanan bawah)
+            goal = { x: mazeSize - 2, y: mazeSize - 2 };
+            maze[goal.y][goal.x] = 0;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Background Labirin
+            ctx.fillStyle = "#1e293b";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let y = 0; y < mazeSize; y++) {
+                for (let x = 0; x < mazeSize; x++) {
+                    // Cek jarak dari player (Fog of War)
+                    const dist = Math.hypot(x - player.x, y - player.y);
+                    const opacity = Math.max(0, 1 - dist / 5);
+
+                    if (maze[y][x] === 1) {
+                        // Tembok
+                        ctx.fillStyle = `rgba(51, 65, 85, ${opacity})`;
+                        ctx.fillRect(x * cellSize, y * cellSize, cellSize, cellSize);
+                    } else if (x === goal.x && y === goal.y) {
+                        // Portal Finish
+                        ctx.fillStyle = `rgba(34, 197, 94, ${opacity})`;
+                        ctx.beginPath();
+                        ctx.arc((x + 0.5) * cellSize, (y + 0.5) * cellSize, cellSize/3, 0, Math.PI * 2);
+                        ctx.fill();
+                        
+                        // Glow effect portal
+                        if (opacity > 0) {
+                            ctx.shadowBlur = 15;
+                            ctx.shadowColor = "#22c55e";
+                            ctx.strokeStyle = "#4ade80";
+                            ctx.stroke();
+                            ctx.shadowBlur = 0;
+                        }
+                    }
+                }
+            }
+
+            // Gambar Player
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = "#6366f1";
+            ctx.fillStyle = "#818cf8";
+            ctx.beginPath();
+            ctx.arc((player.x + 0.5) * cellSize, (player.y + 0.5) * cellSize, cellSize/3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+        }
+
+        function move(dir) {
+            let nextX = player.x;
+            let nextY = player.y;
+
+            if (dir === 'up') nextY--;
+            if (dir === 'down') nextY++;
+            if (dir === 'left') nextX--;
+            if (dir === 'right') nextX++;
+
+            // Deteksi Tabrakan
+            if (nextX >= 0 && nextX < mazeSize && nextY >= 0 && nextY < mazeSize) {
+                if (maze[nextY][nextX] === 0) {
+                    player.x = nextX;
+                    player.y = nextY;
+                    draw();
+                    checkWin();
+                }
+            }
+        }
+
+        function checkWin() {
+            if (player.x === goal.x && player.y === goal.y) {
+                clearInterval(timerInterval);
+                document.getElementById('final-time').innerText = timerText.innerText;
+                document.getElementById('win-screen').classList.remove('hidden-screen');
+            }
+        }
+
+        function nextLevel() {
+            currentLevel++;
+            // Buat labirin lebih besar sedikit setiap level (opsional)
+            if (currentLevel % 2 === 0 && mazeSize < 25) {
+                mazeSize += 2;
+            }
+            initGame();
+        }
+
+        // Timer Logic
+        function startTimer() {
+            startTime = Date.now();
+            timerInterval = setInterval(() => {
+                const elapsed = Date.now() - startTime;
+                const m = Math.floor(elapsed / 60000).toString().padStart(2, '0');
+                const s = Math.floor((elapsed % 60000) / 1000).toString().padStart(2, '0');
+                timerText.innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        function resetTimer() {
+            clearInterval(timerInterval);
+            timerText.innerText = "00:00";
+        }
+
+        // Keyboard Controls
+        window.addEventListener('keydown', (e) => {
+            if (e.key === "ArrowUp") move('up');
+            if (e.key === "ArrowDown") move('down');
+            if (e.key === "ArrowLeft") move('left');
+            if (e.key === "ArrowRight") move('right');
+        });
+
+        // Handle Resize
+        window.addEventListener('resize', () => {
+            if (!document.getElementById('game-ui').classList.contains('hidden-screen')) {
+                const minDim = Math.min(window.innerWidth - 40, window.innerHeight * 0.6);
+                canvas.width = minDim;
+                canvas.height = minDim;
+                cellSize = canvas.width / mazeSize;
+                draw();
+            }
+        });
+
+    </script>
+</body>
+</html>
